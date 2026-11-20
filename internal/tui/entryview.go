@@ -111,7 +111,15 @@ func attrFlags(s *schema.Schema, name string) string {
 func (m *browserModel) buildAttrs() {
 	now := time.Now()
 	for _, a := range m.entry.Attributes {
-		m.lines = append(m.lines, eline{text: a.Name + attrFlags(m.sh.schema, a.Name), head: true, attr: a.Name})
+		n := len(a.Values)
+		if a.Binary {
+			n = len(a.RawBytes)
+		}
+		head := a.Name + attrFlags(m.sh.schema, a.Name)
+		if n > 1 {
+			head += fmt.Sprintf("  (%d values)", n)
+		}
+		m.lines = append(m.lines, eline{text: head, head: true, attr: a.Name})
 		if a.Binary {
 			for _, b := range a.RawBytes {
 				disp := binarySummary(a.Name, b)

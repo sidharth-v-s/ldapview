@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/zoro/ldapview/internal/store"
 )
 
@@ -233,46 +234,92 @@ func (m connectionsModel) handleKey(k tea.KeyMsg) (connectionsModel, tea.Cmd) {
 	return m, nil
 }
 
+func (m connectionsModel) listWindow(panelH int) (start, per int) {
+	if panelH <= 0 {
+		panelH = 21
+	}
+	per = max((panelH-3)/3, 1)
+	if m.cursor >= per {
+		start = m.cursor - per + 1
+	}
+	return start, per
+}
+
+func connTags(c store.Connection) []string {
+	tags := []string{string(c.TLSMode)}
+	if c.TLSMode == "" || c.TLSMode == store.TLSNone {
+		tags = []string{"plaintext"}
+	}
+	bm := string(c.BindMethod)
+	if bm == "" {
+		bm = "anonymous"
+	}
+	if c.BindMethod == store.BindSASL && c.SASLMech != "" {
+		bm += ":" + c.SASLMech
+	}
+	tags = append(tags, bm)
+	if c.SkipVerify {
+		tags = append(tags, "no-verify")
+	}
+	if c.ReadOnly {
+		tags = append(tags, "read-only")
+	}
+	return tags
+}
+
 func (m connectionsModel) view() string {
 	if m.form != nil {
 		return m.form.view()
 	}
+	w := m.width
+	if w <= 0 {
+		w = 80
+	}
+	h := m.height
+	if h <= 0 {
+		h = 24
+	}
+	right := fmt.Sprintf("%d saved", len(m.store.Connections))
+	if len(m.store.Connections) > 0 {
+		right = fmt.Sprintf("%d/%d saved", m.cursor+1, len(m.store.Connections))
+	}
+	iw := max(w-4, 20)
+	ph := max(h-3, 5)
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("ldapview — connections") + "\n\n")
 	if len(m.store.Connections) == 0 {
-		b.WriteString(dimStyle.Render("  No saved connections yet. Press n to add one.\n"))
-	}
-	for i, c := range m.store.Connections {
-		tags := []string{string(c.TLSMode)}
-		if c.TLSMode == "" || c.TLSMode == store.TLSNone {
-			tags = []string{"plaintext"}
-		}
-		bm := string(c.BindMethod)
-		if bm == "" {
-			bm = "anonymous"
-		}
-		if c.BindMethod == store.BindSASL {
-			bm += ":" + c.SASLMech
-		}
-		tags = append(tags, bm)
-		if c.SkipVerify {
-			tags = append(tags, "no-verify")
-		}
-		if c.ReadOnly {
-			tags = append(tags, "read-only")
-		}
-		line := fmt.Sprintf("  %-24s %s", truncate(c.Name, 24), c.URL())
-		detail := "      " + strings.Join(tags, " · ")
-		if c.BindDN != "" {
-			detail += " · " + c.BindDN
-		}
-		if i == m.cursor {
-			b.WriteString(selectedStyle.Render(truncate(line, m.width-1)) + "\n")
-			b.WriteString(dimStyle.Render(truncate(detail, m.width-1)) + "\n")
-		} else {
-			b.WriteString(truncate(line, m.width-1) + "\n" + dimStyle.Render(truncate(detail, m.width-1)) + "\n")
+		b.WriteString(emptyStyle.Render("No saved connections yet.") + "\n\n")
+		b.WriteString(dimStyle.Render("Press ") + keyChipStyle.Render("n") + dimStyle.Render(" to add a server profile.") + "\n")
+		b.WriteString(dimStyle.Render("Passwords are never written to disk; TLS verification is on by default."))
+	} else {
+		nameW := min(max(iw/3, 20), 34)
+		start, per := m.listWindow(ph)
+		for i := start; i < len(m.store.Connections) && i < start+per; i++ {
+			c := m.store.Connections[i]
+			name := padRightWidth(truncate(c.Name, nameW), nameW)
+			url := truncate(c.URL(), max(iw-nameW-3, 8))
+			line := " " + name + " " + url
+			line = padRightWidth(line, iw)
+			tags := connTags(c)
+			if c.BindDN != "" {
+				tags = append(tags, c.BindDN)
+			}
+			detail := padRightWidth("  "+strings.Join(tags, " · "), iw)
+			if i == m.cursor {
+				b.WriteString(cardSelStyle.Render(line) + "\n")
+				b.WriteString(cardSelDim.Render(detail) + "\n\n")
+			} else {
+				pad := iw - lipgloss.Width(name) - lipgloss.Width(url) - 2
+				b.WriteString(" " + lipgloss.NewStyle().Bold(true).Foreground(colText).Render(name) + " " +
+					dimStyle.Render(url) + strings.Repeat(" ", max(pad, 0)) + "\n")
+				b.WriteString(dimStyle.Render(detail) + "\n\n")
+			}
 		}
 	}
-	b.WriteString("\n" + dimStyle.Render("enter connect  t test  n new  e edit  D duplicate  d delete  ? help  q quit"))
-	return b.String()
+	head := headerBar("ldapview  ▸  connections", "", w)
+	body := panel("CONNECTIONS", right, strings.TrimRight(b.String(), "\n"), w, ph, true)
+	hints := hintBar(w-1,
+		hint{"enter", "connect"}, hint{"t", "test"}, hint{"n", "new"},
+		hint{"e", "edit"}, hint{"D", "duplicate"}, hint{"d", "delete"},
+		hint{"?", "help"}, hint{"q", "quit"})
+	return head + "\n" + body + "\n" + hints
 }

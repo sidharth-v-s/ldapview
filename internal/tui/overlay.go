@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // overlay is a modal UI element. update returns the next overlay (nil when
@@ -34,7 +35,7 @@ func newPrompt(title, initial, hint string, submit func(string) tea.Cmd) *prompt
 	return &promptOverlay{title: title, in: newInput(initial), hint: hint, submit: submit}
 }
 
-func (p *promptOverlay) inline() bool { return true }
+func (p *promptOverlay) inline() bool { return false }
 
 func (p *promptOverlay) update(msg tea.Msg) (overlay, tea.Cmd) {
 	k, ok := msg.(tea.KeyMsg)
@@ -59,21 +60,28 @@ func (p *promptOverlay) update(msg tea.Msg) (overlay, tea.Cmd) {
 }
 
 func (p *promptOverlay) view(w, h int) string {
+	if w < 20 {
+		w = 20
+	}
+	inner := cardContent(w)
 	var b strings.Builder
-	b.WriteString(promptTitleStyle.Render(" "+p.title+" ") + " " + p.in.View(true, p.mask, w-len(p.title)-6))
+	b.WriteString(promptTitleStyle.Render("›") + " " + p.in.View(true, p.mask, max(inner-2, 8)) + "\n")
+	b.WriteString(ruleStyle.Render(strings.Repeat("─", inner)) + "\n")
 	if p.suggest != nil {
 		s := p.suggest(p.in.String())
-		if len(s) > 8 {
-			s = s[:8]
+		if len(s) > 6 {
+			s = s[:6]
 		}
 		if len(s) > 0 {
-			b.WriteString("\n" + dimStyle.Render("  "+strings.Join(s, "  ")))
+			b.WriteString(dimStyle.Render(truncate(strings.Join(s, "  "), inner)) + "\n")
 		}
 	}
 	if p.hint != "" {
-		b.WriteString("\n" + dimStyle.Render("  "+p.hint))
+		b.WriteString(dimStyle.Render(truncate(p.hint, inner)) + "\n")
 	}
-	return b.String()
+	b.WriteString("\n" + hintBar(inner,
+		hint{"enter", "submit"}, hint{"tab", "complete"}, hint{"esc", "cancel"}))
+	return overlayCard(p.title, b.String(), w, false)
 }
 
 // ---- confirm ----
@@ -100,22 +108,18 @@ func (c *confirmOverlay) update(msg tea.Msg) (overlay, tea.Cmd) {
 }
 
 func (c *confirmOverlay) view(w, h int) string {
+	inner := cardContent(w)
 	var b strings.Builder
-	st := titleStyle
-	if c.danger {
-		st = dangerTitleStyle
-	}
-	b.WriteString(st.Render(c.title) + "\n\n")
-	max := h - 6
+	maxLines := max(h-10, 3)
 	for i, l := range c.lines {
-		if i >= max {
+		if i >= maxLines {
 			b.WriteString(dimStyle.Render(fmt.Sprintf("… %d more lines", len(c.lines)-i)) + "\n")
 			break
 		}
-		b.WriteString("  " + truncate(l, w-4) + "\n")
+		b.WriteString("  " + truncate(l, inner-2) + "\n")
 	}
-	b.WriteString("\n" + helpKeyStyle.Render("y") + " confirm    " + helpKeyStyle.Render("n/esc") + " cancel")
-	return b.String()
+	b.WriteString("\n" + keyChipStyle.Render("y") + " confirm    " + keyChipStyle.Render("n/esc") + " cancel")
+	return overlayCard(c.title, b.String(), w, c.danger)
 }
 
 // ---- message (scrollable text) ----
@@ -153,17 +157,19 @@ func (m *messageOverlay) update(msg tea.Msg) (overlay, tea.Cmd) {
 }
 
 func (m *messageOverlay) view(w, h int) string {
+	inner := cardContent(w)
 	var b strings.Builder
-	b.WriteString(titleStyle.Render(m.title) + "\n\n")
-	n := h - 5
-	if n < 3 {
-		n = 3
+	rows := min(max(h-10, 3), max(len(m.lines), 1))
+	bar := scrollColumn(rows, len(m.lines), m.scroll, rows)
+	for i := m.scroll; i < len(m.lines) && i < m.scroll+rows; i++ {
+		b.WriteString(truncate(m.lines[i], inner-2) + " " + bar[i-m.scroll] + "\n")
 	}
-	for i := m.scroll; i < len(m.lines) && i < m.scroll+n; i++ {
-		b.WriteString(truncate(m.lines[i], w-1) + "\n")
+	if len(m.lines) == 0 {
+		b.WriteString(dimStyle.Render("  (no content)") + "\n")
 	}
-	b.WriteString("\n" + dimStyle.Render("j/k scroll  y copy  q close"))
-	return b.String()
+	b.WriteString("\n" + hintBar(inner,
+		hint{"j/k", "scroll"}, hint{"y", "copy"}, hint{"q", "close"}))
+	return overlayCard(m.title, b.String(), w, false)
 }
 
 func showMessage(title string, lines []string) tea.Cmd {
@@ -269,51 +275,53 @@ func (p *pickerOverlay) update(msg tea.Msg) (overlay, tea.Cmd) {
 }
 
 func (p *pickerOverlay) view(w, h int) string {
+	inner := cardContent(w)
 	var b strings.Builder
-	b.WriteString(titleStyle.Render(p.title) + "\n")
-	b.WriteString(dimStyle.Render("filter: ") + p.filter.View(true, false, w-12) + "\n\n")
+	b.WriteString(dimStyle.Render("filter ") + p.filter.View(true, false, max(inner-8, 8)) + "\n")
+	b.WriteString(ruleStyle.Render(strings.Repeat("─", inner)) + "\n")
 	vis := p.visible()
-	rows := h - 8
-	if rows < 3 {
-		rows = 3
-	}
+	rows := min(max(h-12, 3), 12)
 	start := 0
 	if p.cur >= rows {
 		start = p.cur - rows + 1
 	}
+	bar := scrollColumn(rows, len(vis), start, rows)
 	for i := start; i < len(vis) && i < start+rows; i++ {
 		it := p.items[vis[i]]
 		mark := "  "
 		if p.multi {
-			mark = "[ ]"
+			mark = "[ ] "
 			if p.sel[vis[i]] {
-				mark = "[x]"
+				mark = "[x] "
 			}
-			mark += " "
-		}
-		line := mark + it.label
-		if it.detail != "" {
-			line += dimStyle.Render("  " + it.detail)
 		}
 		if i == p.cur {
-			line = selectedStyle.Render(truncate(mark+it.label+"  "+it.detail, w-2))
-		} else {
-			line = truncateStyled(line, w-2)
+			plain := " " + mark + it.label
+			if it.detail != "" {
+				plain += "  " + it.detail
+			}
+			b.WriteString(paletteSel.Render(padRightWidth(plain, inner-2)) + " " + bar[i-start] + "\n")
+			continue
 		}
-		b.WriteString(line + "\n")
+		dw := inner - 3 - lipgloss.Width(mark) - lipgloss.Width(it.label) - 2
+		line := "  " + mark + attrNameStyle.Render(it.label)
+		if it.detail != "" && dw > 4 {
+			line += "  " + dimStyle.Render(truncate(it.detail, dw))
+		}
+		b.WriteString(truncateStyledWidth(line, inner-2) + " " + bar[i-start] + "\n")
 	}
 	if len(vis) == 0 {
-		b.WriteString(dimStyle.Render("  no matches") + "\n")
+		b.WriteString(emptyStyle.Render("  no matches") + "\n")
 	}
-	keys := "↑/↓ move  enter select  esc cancel"
+	keys := []hint{{"↑/↓", "move"}, {"enter", "select"}, {"esc", "cancel"}}
 	if p.multi {
-		keys = "↑/↓ move  tab mark  enter select  esc cancel"
+		keys = []hint{{"↑/↓", "move"}, {"tab", "mark"}, {"enter", "select"}, {"esc", "cancel"}}
 	}
 	if p.onDelete != nil {
-		keys += "  ctrl+d delete"
+		keys = append(keys, hint{"ctrl+d", "delete"})
 	}
-	b.WriteString("\n" + dimStyle.Render(keys))
-	return b.String()
+	b.WriteString("\n" + hintBar(inner, keys...))
+	return overlayCard(p.title, b.String(), w, false)
 }
 
 func truncateStyled(s string, w int) string { return s } // styled strings are short; avoid cutting escapes

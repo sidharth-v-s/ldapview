@@ -206,8 +206,16 @@ func (m filterModel) handleKey(k tea.KeyMsg) (filterModel, tea.Cmd) {
 }
 
 func (m filterModel) view() string {
+	w, h := m.width, m.height
+	if w <= 0 {
+		w = 80
+	}
+	if h <= 0 {
+		h = 24
+	}
+	iw := max(w-4, 20)
+	ph := max(h-3, 5)
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("Filter builder") + "\n\n")
 	rows := m.rows()
 	for i, r := range rows {
 		label := r.Node.Label()
@@ -217,28 +225,37 @@ func (m filterModel) view() string {
 		}
 		line := strings.Repeat("  ", r.Depth) + label
 		if i == m.cur {
-			line = selectedStyle.Render(line)
+			line = selectedStyle.Render(padRightWidth(line, iw))
 		} else if r.Node.Kind != filter.Cond {
-			line = attrNameStyle.Render(line)
+			line = attrNameStyle.Render(truncate(line, iw))
+		} else {
+			line = truncate(line, iw)
 		}
-		b.WriteString("  " + line + "\n")
+		b.WriteString(line + "\n")
 	}
 	out := m.output()
-	b.WriteString("\n" + attrNameStyle.Render("Filter") + "\n  ")
+	b.WriteString("\n" + attrNameStyle.Render("Filter") + "\n")
 	if out == "" {
-		b.WriteString(dimStyle.Render("(empty)"))
+		b.WriteString("  " + dimStyle.Render("(empty)") + "\n")
 	} else {
-		b.WriteString(out)
+		for _, l := range wrapText(out, max(iw-2, 8)) {
+			b.WriteString("  " + l + "\n")
+		}
 		if err := filter.Validate(out); err != nil {
-			b.WriteString("\n  " + warnStyle.Render("invalid: "+err.Error()))
+			b.WriteString("  " + warnStyle.Render(truncate("invalid: "+err.Error(), max(iw-2, 8))) + "\n")
 		} else {
-			b.WriteString("\n  " + okStyle.Render("valid"))
+			b.WriteString("  " + okStyle.Render("valid") + "\n")
 		}
 	}
 	if m.note != "" {
-		b.WriteString("\n\n  " + warnStyle.Render(m.note))
+		b.WriteString("\n  " + warnStyle.Render(truncate(m.note, iw-2)) + "\n")
 	}
-	b.WriteString("\n\n" + dimStyle.Render("a condition  A/O/N add AND/OR/NOT group  t toggle AND/OR  e edit  d delete  r raw  c copy  enter use in search  esc back"))
 	b.WriteString("\n" + dimStyle.Render("values are escaped automatically; use * for substring matches"))
-	return b.String()
+	head := headerBar("ldapview  ▸  filter builder", "", w)
+	body := panel("FILTER BUILDER", "", strings.TrimRight(b.String(), "\n"), w, ph, true)
+	hints := hintBar(w-1,
+		hint{"a", "condition"}, hint{"A/O/N", "AND/OR/NOT"}, hint{"t", "toggle"},
+		hint{"e", "edit"}, hint{"d", "delete"}, hint{"r", "raw"},
+		hint{"c", "copy"}, hint{"enter", "use"}, hint{"esc", "back"})
+	return head + "\n" + body + "\n" + hints
 }

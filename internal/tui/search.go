@@ -683,86 +683,102 @@ func padTo(s string, w int) string {
 
 func (m searchModel) view() string {
 	if m.inForm {
-		v := m.form.view()
-		if m.running {
-			v += "\n" + dimStyle.Render("  searching…")
-		}
-		return v
+		return m.form.view()
+	}
+	w, h := m.width, m.height
+	if w <= 0 {
+		w = 80
+	}
+	if h <= 0 {
+		h = 24
 	}
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("Search results") + "\n")
 	es := m.entries()
 	order := m.order()
-	info := fmt.Sprintf("base=%q scope=%s filter=%s", m.last.Base, m.lastScp, m.last.Filter)
-	b.WriteString(dimStyle.Render(truncate(info, m.width-1)) + "\n")
+
 	sum := fmt.Sprintf("%d entries", len(es))
 	if len(order) != len(es) {
-		sum += fmt.Sprintf(" (%d match %q)", len(order), m.quick)
+		sum += fmt.Sprintf(" · %d match %q", len(order), m.quick)
 	}
 	if m.last.PageSize > 0 {
 		more := ""
 		if m.page < len(m.nexts) && len(m.nexts[m.page]) > 0 {
 			more = "+"
 		}
-		sum += fmt.Sprintf("  page %d%s", m.page+1, more)
+		sum += fmt.Sprintf(" · page %d%s", m.page+1, more)
 	}
 	if m.limit != "" {
-		sum += "  " + warnStyle.Render(m.limit+" — partial results")
+		sum += " · partial"
 	}
 	if len(m.refs) > 0 {
-		sum += fmt.Sprintf("  %d referral(s) — F", len(m.refs))
+		sum += fmt.Sprintf(" · %d referral(s)", len(m.refs))
 	}
-	b.WriteString(sum + "\n")
+	head := headerBar("ldapview  ▸  search results", sum, w)
 
-	w := m.width - 2
-	dnW := max(w*40/100, 24)
+	info := fmt.Sprintf("base=%q  scope=%s  filter=%s", m.last.Base, m.lastScp, m.last.Filter)
+	if m.quick != "" {
+		info += fmt.Sprintf("  ·  quick=%q", m.quick)
+	}
+
+	ph := max(h-3, 5)
+	iw := max(w-4, 20)
+	tw := max(iw-2, 20)
+	dnW := max(tw*40/100, 24)
 	colW := 0
 	if len(m.cols) > 0 {
-		colW = max((w-dnW-2)/len(m.cols), 8)
-	}
-	hdr := padTo("DN", dnW)
-	for _, c := range m.cols {
-		hdr += " " + padTo(c, colW)
+		colW = max((tw-dnW-2)/len(m.cols), 8)
 	}
 	mark := func(i int) string {
-		if m.sortCol == i {
-			if m.sortDesc {
-				return "▼"
-			}
-			return "▲"
+		if m.sortCol != i {
+			return ""
 		}
-		return ""
+		if m.sortDesc {
+			return "▼"
+		}
+		return "▲"
 	}
-	_ = mark
-	b.WriteString(attrNameStyle.Render(truncate(hdr, w)) + "\n")
+	hdr := padTo("  DN "+mark(0), dnW)
+	for i, c := range m.cols {
+		hdr += " " + padTo(c+" "+mark(i+1), colW)
+	}
+	b.WriteString(attrNameStyle.Render(truncate(hdr, tw)) + "\n")
 
-	rows := max(m.height-9, 4)
+	rows := max(ph-4, 3)
 	if m.detail {
-		rows = max((m.height-9)/3, 3)
+		rows = max((ph-6)/2, 3)
 	}
 	start := 0
 	if m.cur >= rows {
 		start = m.cur - rows + 1
 	}
+	bar := scrollColumn(rows, len(order), start, rows)
 	for i := start; i < len(order) && i < start+rows; i++ {
 		e := es[order[i]]
-		line := padTo(e.DN, dnW)
+		marker := "  "
+		if i == m.cur {
+			marker = "▸ "
+		}
+		line := marker + padTo(e.DN, max(dnW-2, 4))
 		for c := range m.cols {
 			line += " " + padTo(m.cell(e, c+1), colW)
 		}
-		line = truncate(line, w)
-		if i == m.cur {
+		line = padRightWidth(line, tw)
+		switch {
+		case i == m.cur:
 			line = selectedStyle.Render(line)
+		case i%2 == 1:
+			line = altRowStyle.Render(line)
 		}
-		b.WriteString(line + "\n")
+		b.WriteString(line + " " + bar[i-start] + "\n")
 	}
 	if len(order) == 0 {
-		b.WriteString(dimStyle.Render("  no entries") + "\n")
+		b.WriteString(emptyStyle.Render("  no entries") + "\n")
 	}
+
 	if m.detail {
 		if e, ok := m.selectedEntry(); ok {
-			b.WriteString("\n" + attrNameStyle.Render("Entry ") + truncate(e.DN, w-8) + "\n")
-			left := max(m.height-9-rows-3, 3)
+			b.WriteString("\n" + sectionLine("ENTRY", truncate(e.DN, max(tw-20, 8)), tw) + "\n")
+			left := max(ph-6-rows, 3)
 			shown := 0
 			for _, a := range e.Attributes {
 				if shown >= left {
@@ -773,11 +789,17 @@ func (m searchModel) view() string {
 				if a.Binary {
 					val = binaryTagStyle.Render(fmt.Sprintf("<binary, %d value(s)>", len(a.RawBytes)))
 				}
-				b.WriteString("  " + attrNameStyle.Render(a.Name+":") + " " + truncate(val, w-len(a.Name)-6) + "\n")
+				b.WriteString("  " + attrNameStyle.Render(a.Name+":") + " " + truncate(val, max(tw-len(a.Name)-4, 8)) + "\n")
 				shown++
 			}
 		}
 	}
-	b.WriteString("\n" + dimStyle.Render("enter open  i details  c/y copy DN/LDIF  a/A copy attr  x/X export page/all  n/p pages  o sort  / filter  b base  e edit  r rerun  F referrals  q back"))
-	return b.String()
+
+	body := panel("SEARCH RESULTS", info, strings.TrimRight(b.String(), "\n"), w, ph, true)
+	hints := hintBar(w-1,
+		hint{"enter", "open"}, hint{"i", "details"}, hint{"c/y", "copy"},
+		hint{"x/X", "export"}, hint{"n/p", "pages"}, hint{"o/O", "sort"},
+		hint{"/", "filter"}, hint{"b", "base"}, hint{"e", "edit"},
+		hint{"r", "rerun"}, hint{"F", "referrals"}, hint{"q", "back"})
+	return head + "\n" + body + "\n" + hints
 }

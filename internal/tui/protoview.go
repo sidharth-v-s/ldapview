@@ -86,41 +86,43 @@ func (m protoModel) detail(msg proto.Message) []string {
 }
 
 func (m protoModel) view(w, h int) string {
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("Raw LDAP protocol") + "\n")
+	ph := max(h-3, 5)
+	iw := max(w-4, 20)
+	head := headerBar("ldapview  ▸  protocol", "", w)
 	if m.sh.client == nil {
-		return b.String()
+		return head + "\n" + panel("PROTOCOL", "raw BER messages", "", w, ph, true) + "\n" + hintBar(w-1, hint{"q", "back"})
 	}
+	var b strings.Builder
 	msgs := m.sh.client.ProtoLog().Messages()
 	cur := m.cur
 	if m.follow {
 		cur = len(msgs) - 1
 	}
-	total := max(h-4, 10)
-	listRows := max(total/2-1, 4)
-	detRows := max(total-listRows-2, 4)
+	listRows := max((ph-4)/2, 4)
+	detRows := max(ph-4-listRows, 4)
 	start := max(cur-listRows+1, 0)
-	b.WriteString(dimStyle.Render(fmt.Sprintf("  %d messages — encrypted transports are captured above the TLS layer", len(msgs))) + "\n")
+	b.WriteString(dimStyle.Render(fmt.Sprintf("%d messages — encrypted transports are captured above the TLS layer", len(msgs))) + "\n")
 	for i := start; i < len(msgs) && i < start+listRows; i++ {
 		x := msgs[i]
 		line := fmt.Sprintf("#%-4d %s %-4s %-16s %s", x.Seq, x.Time.Format("15:04:05.000"), x.Dir, x.Op, x.Summary)
-		line = truncate(line, w-1)
+		line = truncate(line, iw)
 		if i == cur {
-			line = selectedStyle.Render(line)
+			line = selectedStyle.Render(padRightWidth(line, iw))
 		}
 		b.WriteString(line + "\n")
 	}
 	for i := min(len(msgs), start+listRows) - start; i < listRows; i++ {
 		b.WriteString("\n")
 	}
-	b.WriteString(strings.Repeat("─", max(w-1, 1)) + "\n")
+	b.WriteString(ruleStyle.Render(strings.Repeat("─", max(iw, 1))) + "\n")
 	if cur >= 0 && cur < len(msgs) {
 		ls := m.detail(msgs[cur])
 		ds := min(m.dscroll, max(len(ls)-1, 0))
 		for i := ds; i < len(ls) && i < ds+detRows; i++ {
-			b.WriteString(truncate(ls[i], w-1) + "\n")
+			b.WriteString(truncate(ls[i], iw) + "\n")
 		}
 	}
-	b.WriteString(dimStyle.Render("j/k message  J/K scroll detail  h hex  y copy  c clear  G follow  q back"))
-	return b.String()
+	body := panel("PROTOCOL", "raw BER messages", strings.TrimRight(b.String(), "\n"), w, ph, true)
+	hints := hintBar(w-1, hint{"j/k", "message"}, hint{"J/K", "scroll detail"}, hint{"h", "hex"}, hint{"y", "copy"}, hint{"c", "clear"}, hint{"G", "follow"}, hint{"q", "back"})
+	return head + "\n" + body + "\n" + hints
 }

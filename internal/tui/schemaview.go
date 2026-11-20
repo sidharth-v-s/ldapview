@@ -269,13 +269,14 @@ func wrapText(s string, w int) []string {
 
 func (m schemaModel) view(w, h int) string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("Schema browser") + "  ")
+	b.WriteString(headerBar("ldapview  ▸  schema",
+		fmt.Sprintf("%d classes · %d attrs · %d rules", len(m.s.ClassList), len(m.s.AttrList), len(m.s.RuleList)), w) + "\n")
 	for i, t := range schemaTabs {
 		label := fmt.Sprintf(" %s (%d) ", t, []int{len(m.s.ClassList), len(m.s.AttrList), len(m.s.RuleList)}[i])
 		if i == m.tab {
-			b.WriteString(selectedStyle.Render(label))
+			b.WriteString(tabActiveStyle.Render(label))
 		} else {
-			b.WriteString(dimStyle.Render(label))
+			b.WriteString(tabInactiveStyle.Render(label))
 		}
 	}
 	b.WriteString("\n")
@@ -283,15 +284,17 @@ func (m schemaModel) view(w, h int) string {
 	b.WriteString(dimStyle.Render(flt) + "\n")
 
 	rows := max(h-7, 5)
-	leftW := 34
+	itemRows := max(rows-1, 1)
+	leftW := min(max(w/3, 28), 40)
+	rightW := max(w-leftW-1, 20)
 	names := m.names()
 	cur := m.cur[m.tab]
-	start := max(cur-rows+1, 0)
+	start := max(cur-itemRows+1, 0)
 	var lb strings.Builder
-	for i := start; i < len(names) && i < start+rows; i++ {
-		line := truncate(names[i], leftW-2)
+	for i := start; i < len(names) && i < start+itemRows; i++ {
+		line := truncate(names[i], leftW-4)
 		if i == cur {
-			line = selectedStyle.Render(line)
+			line = selectedStyle.Render(padRightWidth(line, leftW-4))
 		}
 		lb.WriteString(line + "\n")
 	}
@@ -301,15 +304,17 @@ func (m schemaModel) view(w, h int) string {
 	det := m.detail(m.selected())
 	var rb strings.Builder
 	for i, l := range det {
-		if i >= rows {
+		if i >= itemRows {
 			rb.WriteString(dimStyle.Render("…"))
 			break
 		}
-		rb.WriteString(truncate(l, w-leftW-8) + "\n")
+		rb.WriteString(truncate(l, rightW-4) + "\n")
 	}
-	left := paneStyle.Width(leftW).Height(rows).MaxHeight(rows + 2).Render(strings.TrimRight(lb.String(), "\n"))
-	right := paneStyle.Width(max(w-leftW-6, 20)).Height(rows).MaxHeight(rows + 2).Render(strings.TrimRight(rb.String(), "\n"))
-	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, left, right) + "\n")
-	b.WriteString(dimStyle.Render("tab switch  j/k move  / filter  enter raw definition  y copy  q back"))
+	left := panel(schemaTabs[m.tab], fmt.Sprintf("%d", len(names)), strings.TrimRight(lb.String(), "\n"), leftW, rows+2, true)
+	right := panel("DETAIL", m.selected(), strings.TrimRight(rb.String(), "\n"), rightW, rows+2, false)
+	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right) + "\n")
+	b.WriteString(hintBar(w-1,
+		hint{"tab", "switch"}, hint{"j/k", "move"}, hint{"/", "filter"},
+		hint{"enter", "raw definition"}, hint{"y", "copy"}, hint{"q", "back"}))
 	return b.String()
 }

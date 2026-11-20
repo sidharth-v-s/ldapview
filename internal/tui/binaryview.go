@@ -71,20 +71,20 @@ func (m binaryViewModel) update(msg tea.Msg) (binaryViewModel, tea.Cmd) {
 }
 
 func (m binaryViewModel) view(w, h int) string {
+	ph := max(h-3, 5)
+	iw := max(w-4, 20)
+	head := headerBar("ldapview  ▸  binary value", "", w)
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("Binary value: "+m.name) + "\n\n")
 	b.WriteString(fmt.Sprintf("Length: %d bytes\n\n", len(m.data)))
 	ls := m.rendered()
-	n := h - 8
-	if n < 3 {
-		n = 3
-	}
+	n := max(ph-5, 3)
 	if m.scroll > len(ls)-1 {
 		m.scroll = max(len(ls)-1, 0)
 	}
 	for i := m.scroll; i < len(ls) && i < m.scroll+n; i++ {
-		b.WriteString(ls[i] + "\n")
+		b.WriteString(truncate(ls[i], iw) + "\n")
 	}
-	b.WriteString("\n" + dimStyle.Render("h hex  b base64  j/k scroll  y copy base64  w save to file  q back"))
-	return b.String()
+	body := panel("BINARY VALUE", m.name, strings.TrimRight(b.String(), "\n"), w, ph, true)
+	hints := hintBar(w-1, hint{"h", "hex"}, hint{"b", "base64"}, hint{"j/k", "scroll"}, hint{"y", "copy"}, hint{"w", "save"}, hint{"q", "back"})
+	return head + "\n" + body + "\n" + hints
 }

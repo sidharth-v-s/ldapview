@@ -79,8 +79,10 @@ func sendExtOpCmd(c *ldapclient.Client, o string) tea.Cmd {
 }
 
 func (m extOpDetail) view(w, h int) string {
+	ph := max(h-3, 5)
+	iw := max(w-4, 20)
+	head := headerBar("ldapview  ▸  extended operation", "", w)
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("Extended operation") + "\n\n")
 	b.WriteString(kv("Name", firstNonEmpty(m.name, "(unregistered / unknown)")) + "\n")
 	b.WriteString(kv("OID", m.oid) + "\n\n")
 	if m.oid == oid.WhoAmI {
@@ -93,11 +95,12 @@ func (m extOpDetail) view(w, h int) string {
 	if m.sent {
 		b.WriteString(attrNameStyle.Render("Response") + "\n")
 		for _, l := range m.lines {
-			b.WriteString("  " + l + "\n")
+			b.WriteString("  " + truncate(l, iw-2) + "\n")
 		}
 	}
-	b.WriteString("\n" + dimStyle.Render("enter send (where supported)  y copy OID  q back"))
-	return b.String()
+	body := panel("EXTENDED OPERATION", firstNonEmpty(m.name, m.oid), strings.TrimRight(b.String(), "\n"), w, ph, true)
+	hints := hintBar(w-1, hint{"enter", "send"}, hint{"y", "copy OID"}, hint{"q", "back"})
+	return head + "\n" + body + "\n" + hints
 }
 
 // extOpList shows Root DSE-advertised extensions plus RFC 4532's Who am I?

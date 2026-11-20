@@ -68,18 +68,20 @@ func (m opsModel) update(msg tea.Msg) (opsModel, tea.Cmd) {
 }
 
 func (m opsModel) view(w, h int) string {
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("Operation log") + "\n\n")
+	ph := max(h-3, 5)
+	iw := max(w-4, 20)
+	head := headerBar("ldapview  ▸  operation log", "", w)
 	if m.sh.client == nil {
-		return b.String()
+		return head + "\n" + panel("OPERATION LOG", "", "", w, ph, true) + "\n" + hintBar(w-1, hint{"q", "back"})
 	}
 	ops := m.sh.client.Ops()
 	cur := m.cur
 	if m.follow {
 		cur = len(ops) - 1
 	}
-	rows := max(h-6, 5)
+	rows := max(ph-3, 5)
 	start := max(cur-rows+1, 0)
+	var b strings.Builder
 	for i := start; i < len(ops) && i < start+rows; i++ {
 		o := ops[i]
 		status := okStyle.Render("ok ")
@@ -91,16 +93,17 @@ func (m opsModel) view(w, h int) string {
 		if !o.OK {
 			detail = o.Err
 		}
-		line = truncateStyled(line+"  "+dimStyle.Render(truncate(detail, max(w-75, 10))), w)
+		line = truncateStyled(line+"  "+dimStyle.Render(truncate(detail, max(iw-75, 10))), iw)
 		if i == cur {
-			plain := fmt.Sprintf("%s  %-8s %-3s  %s  %s", o.Time.Format("15:04:05"), o.Kind, map[bool]string{true: "ok", false: "ERR"}[o.OK], truncate(o.Target, 40), truncate(detail, max(w-75, 10)))
-			line = selectedStyle.Render(truncate(plain, w-1))
+			plain := fmt.Sprintf("%s  %-8s %-3s  %s  %s", o.Time.Format("15:04:05"), o.Kind, map[bool]string{true: "ok", false: "ERR"}[o.OK], truncate(o.Target, 40), truncate(detail, max(iw-75, 10)))
+			line = selectedStyle.Render(truncate(plain, iw-1))
 		}
 		b.WriteString(line + "\n")
 	}
 	if len(ops) == 0 {
-		b.WriteString(dimStyle.Render("  no operations yet") + "\n")
+		b.WriteString(dimStyle.Render("no operations yet") + "\n")
 	}
-	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("%d operations   j/k move  enter detail  G follow  c clear  q back", len(ops))))
-	return b.String()
+	body := panel("OPERATION LOG", fmt.Sprintf("%d operations", len(ops)), strings.TrimRight(b.String(), "\n"), w, ph, true)
+	hints := hintBar(w-1, hint{"j/k", "move"}, hint{"enter", "detail"}, hint{"G", "follow"}, hint{"c", "clear"}, hint{"q", "back"})
+	return head + "\n" + body + "\n" + hints
 }

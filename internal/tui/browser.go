@@ -770,51 +770,181 @@ func firstSel(ls []eline) int {
 
 // ---- view ----
 
-func (m browserModel) view() string {
-	h := m.paneH()
+func (m browserModel) leftWidth() int {
 	leftW := m.width / 3
 	if leftW < 30 {
 		leftW = 30
 	}
+	if m.width > 0 && leftW > m.width-24 {
+		leftW = m.width - 24
+	}
+	if leftW < 18 {
+		leftW = 18
+	}
+	return leftW
+}
+
+func (m browserModel) headerMeta() string {
+	var parts []string
+	if m.sh.readOnly {
+		parts = append(parts, "RO")
+	} else {
+		parts = append(parts, "RW")
+	}
+	if c := m.sh.client; c != nil {
+		if t := c.TLS(); t != nil {
+			parts = append(parts, t.Version)
+			if !t.Verified {
+				parts = append(parts, "unverified")
+			}
+		} else {
+			parts = append(parts, "plaintext")
+		}
+	}
+	if m.sh.isAD {
+		parts = append(parts, "AD")
+	}
+	if m.entry != nil {
+		parts = append(parts, fmt.Sprintf("%d attrs", len(m.entry.Attributes)))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (m browserModel) hints() []hint {
+	var hs []hint
+	if m.loading {
+		hs = append(hs, hint{"…", "loading"})
+	}
+	if m.focus == paneTree {
+		hs = append(hs,
+			hint{"j/k", "move"}, hint{"l", "open"}, hint{"h", "fold"},
+			hint{"tab", "entry"}, hint{"s", "search"}, hint{"g", "goto"},
+			hint{"/", "find"}, hint{"a", "add"}, hint{"m", "rename"},
+			hint{"?", "help"}, hint{":", "palette"})
+		return hs
+	}
+	switch m.mode {
+	case modeAttrs:
+		hs = append(hs,
+			hint{"j/k", "value"}, hint{"enter", "open"}, hint{"y", "copy"},
+			hint{"e", "edit"}, hint{"a", "add"}, hint{"d", "delete"},
+			hint{"v", "view"}, hint{"tab", "tree"}, hint{"?", "help"})
+	case modeRel:
+		hs = append(hs,
+			hint{"j/k", "move"}, hint{"enter", "jump"}, hint{"y", "copy"},
+			hint{"v", "view"}, hint{"tab", "tree"}, hint{"?", "help"})
+	default:
+		hs = append(hs,
+			hint{"j/k", "move"}, hint{"enter", "open"}, hint{"y", "copy"},
+			hint{"v", "view"}, hint{"tab", "tree"}, hint{"?", "help"})
+	}
+	return hs
+}
+
+func (m browserModel) modeTabs(w int) string {
+	var b strings.Builder
+	used := 0
+	for i, name := range modeNames {
+		st := tabInactiveStyle
+		if entryMode(i) == m.mode {
+			st = tabActiveStyle
+		}
+		piece := st.Render(name)
+		pw := lipgloss.Width(piece)
+		if used+pw > w {
+			break
+		}
+		b.WriteString(piece)
+		used += pw
+	}
+	return b.String()
+}
+
+func (m browserModel) treeLine(n *model.Node, w int, selected bool) string {
+	indent := strings.Repeat("  ", n.Depth())
+	icon, iconSt := "▸", treeDirStyle
+	switch {
+	case n.Loading:
+		icon, iconSt = "◌", treeLoadingStyle
+	case n.IsLeaf():
+		icon, iconSt = "·", treeLeafStyle
+	case n.Expanded:
+		icon, iconSt = "▾", treeDirStyle
+	}
+	extra := ""
+	if n.Expanded && len(n.Children) > 0 {
+		extra = fmt.Sprintf(" (%d)", len(n.Children))
+	}
+	avail := w - lipgloss.Width(indent) - 2 - len([]rune(extra))
+	label := truncate(treeLabel(n), max(avail, 1))
+	plain := indent + icon + " " + label + extra
+	if selected {
+		return selectedStyle.Render(padRightWidth(plain, w))
+	}
+	return treeGuideStyle.Render(indent) + iconSt.Render(icon) + " " +
+		nodeLabelStyle(n).Render(label) + treeCountStyle.Render(extra)
+}
+
+func nodeLabelStyle(n *model.Node) lipgloss.Style {
+	for _, oc := range n.ObjectClass {
+		switch strings.ToLower(oc) {
+		case "organizationalunit", "organization", "domain", "container", "builtindomain":
+			return treeDirStyle
+		case "group", "groupofnames", "groupofuniquenames", "posixgroup":
+			return lipgloss.NewStyle().Foreground(colWarn)
+		case "user", "person", "inetorgperson", "organizationalperson":
+			return lipgloss.NewStyle().Foreground(colOK)
+		case "computer":
+			return lipgloss.NewStyle().Foreground(colInfo)
+		}
+	}
+	return valueStyle
+}
+
+func (m browserModel) view() string {
+	h := m.paneH()
+	leftW := m.leftWidth()
 	rightW := m.width - leftW - 6
 	if rightW < 20 {
 		rightW = 20
 	}
+	treeW := max(leftW-6, 10)
+	entryW := max(rightW-6, 10)
 
 	f := m.flat()
 	var tb strings.Builder
-	rows := h - 2
+	right := fmt.Sprintf("%d/%d", min(m.cursor+1, len(f)), len(f))
+	if m.findQ != "" {
+		right = "/" + m.findQ + "  " + right
+	}
+	tb.WriteString(sectionLine("TREE", right, treeW) + "\n")
+	rows := max(h-3, 1)
+	bar := scrollColumn(rows, len(f), m.tscroll, rows)
+	shown := 0
 	for i := m.tscroll; i < len(f) && i < m.tscroll+rows; i++ {
-		n := f[i]
-		marker := "+"
-		switch {
-		case n.Loading:
-			marker = "…"
-		case n.IsLeaf():
-			marker = "·"
-		case n.Expanded:
-			marker = "-"
-		}
-		line := strings.Repeat("  ", n.Depth()) + marker + " " + treeLabel(n)
-		line = truncate(line, leftW-2)
-		if i == m.cursor {
-			line = selectedStyle.Render(line)
-		}
-		tb.WriteString(line + "\n")
+		line := m.treeLine(f[i], treeW, i == m.cursor)
+		tb.WriteString(line + " " + bar[shown] + "\n")
+		shown++
 	}
 	if len(f) == 0 {
-		tb.WriteString(dimStyle.Render("loading…"))
+		tb.WriteString(emptyStyle.Render("loading…") + "\n")
 	}
 
 	var eb strings.Builder
 	if m.entry == nil {
-		eb.WriteString(dimStyle.Render("enter / l on a tree node loads its entry\n\ng go to DN   s search   ? help"))
+		eb.WriteString(sectionLine("ENTRY", "", entryW) + "\n\n")
+		eb.WriteString("  " + emptyStyle.Render(truncate("No entry selected", max(entryW-2, 4))) + "\n\n")
+		eb.WriteString(dimStyle.Render(truncate("  enter / l   load the selected node", entryW)) + "\n")
+		eb.WriteString(dimStyle.Render(truncate("  g           go to a DN", entryW)) + "\n")
+		eb.WriteString(dimStyle.Render(truncate("  s           search the directory", entryW)) + "\n")
 	} else {
-		eb.WriteString(attrNameStyle.Render("DN ") + truncate(m.entry.DN, rightW-6) + "\n")
-		eb.WriteString(dimStyle.Render("view: ") + roleStyle(modeNames[m.mode]) + dimStyle.Render(fmt.Sprintf("  (v cycles)  %d lines", len(m.lines))) + "\n\n")
-		avail := h - 3
+		eb.WriteString(attrNameStyle.Render("DN ") + valueStyle.Render(truncate(m.entry.DN, max(entryW-4, 4))) + "\n")
+		eb.WriteString(m.modeTabs(entryW) + "\n")
+		eb.WriteString(ruleStyle.Render(strings.Repeat("─", entryW)) + "\n")
+		avail := max(h-3, 1)
+		ebar := scrollColumn(avail, len(m.lines), m.escroll, avail)
 		for i := m.escroll; i < len(m.lines) && i < m.escroll+avail; i++ {
-			eb.WriteString(m.renderLine(i, rightW-2) + "\n")
+			eb.WriteString(m.renderLine(i, entryW) + " " + ebar[i-m.escroll] + "\n")
 		}
 	}
 
@@ -825,16 +955,11 @@ func (m browserModel) view() string {
 		rp = activePaneStyle
 	}
 	left := lp.Width(leftW).Height(h).MaxHeight(h + 2).Render(strings.TrimRight(tb.String(), "\n"))
-	right := rp.Width(rightW).Height(h).MaxHeight(h + 2).Render(strings.TrimRight(eb.String(), "\n"))
-	body := lipgloss.JoinHorizontal(lipgloss.Top, left, right)
-	keys := "j/k move  l open  tab pane  v view  s search  g goto  / find  a add  e edit  d del  m move  y copy  ? help  : cmd"
-	if m.loading {
-		keys = "loading…  " + keys
-	}
-	return titleStyle.Render("ldapview — "+m.sh.conf.Name) + "\n" + body + "\n" + dimStyle.Render(truncate(keys, m.width-1))
+	rightPane := rp.Width(rightW).Height(h).MaxHeight(h + 2).Render(strings.TrimRight(eb.String(), "\n"))
+	body := lipgloss.JoinHorizontal(lipgloss.Top, left, " ", rightPane)
+	header := headerBar("ldapview  ▸  "+m.sh.conf.Name, m.headerMeta(), m.width)
+	return header + "\n" + body + "\n" + hintBar(m.width-1, m.hints()...)
 }
-
-func roleStyle(s string) string { return attrNameStyle.Render(s) }
 
 func (m browserModel) renderLine(i, w int) string {
 	l := m.lines[i]
@@ -843,30 +968,104 @@ func (m browserModel) renderLine(i, w int) string {
 	case l.head:
 		return attrNameStyle.Render(truncate(l.text, w))
 	case !l.sel:
-		return truncate(l.text, w)
+		return dimStyle.Render(truncate(l.text, w))
 	}
-	txt := "  " + l.text
-	if l.attr == "" && !l.bin && l.dn == "" && m.mode != modeAttrs {
-		txt = l.text
+	prefix := ""
+	if l.attr != "" || l.dn != "" {
+		prefix = "  "
 	}
-	if l.dn != "" {
-		txt = "  " + l.text
+	if m.mode != modeAttrs && l.attr == "" && l.dn == "" {
+		prefix = ""
 	}
+	plain := prefix + l.text
 	if selected {
-		full := txt
+		full := plain
 		if l.anno != "" {
 			full += "  ← " + l.anno
 		}
-		return selectedStyle.Render(truncate(full, w))
+		return selectedStyle.Render(padRightWidth(full, w))
 	}
-	txt = truncate(txt, w)
-	if l.bin {
-		txt = binaryTagStyle.Render(txt)
+	body := truncate(plain, w)
+	switch {
+	case l.bin:
+		body = binaryTagStyle.Render(body)
+	case l.dn != "":
+		body = linkStyle.Render(body)
+	default:
+		body = valueStyle.Render(body)
 	}
-	if l.anno != "" && len([]rune(txt))+4 < w {
-		txt += "  " + annoStyle.Render(truncate("← "+l.anno, w-len([]rune(txt))-2))
+	annoW := lipgloss.Width(l.anno)
+	if l.anno != "" && lipgloss.Width(body)+annoW+4 <= w {
+		gap := w - lipgloss.Width(body) - annoW - 2
+		body += strings.Repeat(" ", max(gap, 1)) + annoStyle.Render("← "+l.anno)
 	}
-	return txt
+	return body
+}
+
+// mouseClick maps a left-click to the tree or entry pane. Clicking a tree
+// node selects and loads it, clicking its marker toggles expansion, and
+// clicking a view tab switches the entry pane mode.
+func (m browserModel) mouseClick(x, y, w, h int) (browserModel, tea.Cmd) {
+	if y < 2 {
+		return m, nil
+	}
+	leftW := m.leftWidth()
+	if x < leftW {
+		m.focus = paneTree
+		row := m.tscroll + (y - 3)
+		f := m.flat()
+		if row < 0 || row >= len(f) {
+			return m, nil
+		}
+		m.cursor = row
+		m.snapTree()
+		n := f[row]
+		// Clicking the expand marker toggles the node instead of loading it.
+		iconX := 2 + 2*n.Depth()
+		if x >= iconX && x <= iconX+1 {
+			switch {
+			case n.Expanded:
+				n.Expanded = false
+			case n.IsLeaf():
+				// nothing to expand
+			case !n.Loaded && !n.Loading:
+				n.Loading = true
+				return m, m.expandCmd(n.DN)
+			default:
+				n.Expanded = true
+			}
+			return m, nil
+		}
+		m.loading = true
+		return m, m.readEntryCmd(n.DN)
+	}
+	m.focus = paneEntry
+	if m.entry == nil {
+		return m, nil
+	}
+	// View tabs sit on the third line of the entry pane (y == 3).
+	if y == 3 {
+		off := x - (leftW + 4)
+		pos := 0
+		for i, name := range modeNames {
+			tw := len([]rune(name)) + 2
+			if off >= pos && off < pos+tw {
+				m.mode = entryMode(i)
+				m.ecur, m.escroll = 0, 0
+				m.rebuild()
+				return m, m.modeCmd()
+			}
+			pos += tw
+		}
+		return m, nil
+	}
+	row := m.escroll + (y - 5)
+	if row < 0 || row >= len(m.lines) {
+		return m, nil
+	}
+	m.ecur = row
+	m.moveEntry(0)
+	return m, nil
 }
 
 func treeLabel(n *model.Node) string {

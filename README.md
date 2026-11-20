@@ -36,6 +36,11 @@ bytes withheld for credential-bearing messages), TLS details, controls / extensi
 Who am I?, entry comparison, AD-aware annotations (userAccountControl, groupType, FILETIME, SID names,
 functional levels), ACL/security-descriptor decoding, `:sid` / `:guid` lookups.
 
+**Interface** — NtExplorer-style rounded panels with titles inside the border, an adaptive light/dark
+theme, focused-pane accents, object-class colouring in the tree, scrollbars, a fuzzy command palette
+(`:`), centered modal prompts and help card, inline key-hint bars, and mouse support: the wheel scrolls
+the focused pane, a click loads a tree node, its marker expands it, and a view tab switches the entry pane.
+
 ## Command line
 
     ldapview                                    interactive TUI

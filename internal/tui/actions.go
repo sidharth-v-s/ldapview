@@ -1041,24 +1041,7 @@ func commandNames() []string {
 }
 
 func (a App) paletteCmd() tea.Cmd {
-	p := newPrompt(":", "", "tab completes  ·  try help, goto, search, schema, import, readonly, ops, proto", func(s string) tea.Cmd {
-		return msgCmd(cmdMsg{line: s})
-	})
-	p.suggest = func(cur string) []string {
-		cur = strings.TrimSpace(strings.ToLower(cur))
-		if strings.ContainsRune(cur, ' ') {
-			return nil
-		}
-		var out []string
-		for _, c := range commandList {
-			if strings.HasPrefix(c.name, cur) {
-				out = append(out, c.name)
-			}
-		}
-		sort.Strings(out)
-		return out
-	}
-	return openOverlay(p)
+	return openOverlay(newPalette(a.connected()))
 }
 
 func (a App) runCommand(line string) (tea.Model, tea.Cmd) {

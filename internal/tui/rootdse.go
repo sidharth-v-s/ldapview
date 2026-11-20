@@ -141,12 +141,13 @@ func (m rootDSEModel) update(msg tea.Msg) (rootDSEModel, tea.Cmd) {
 }
 
 func (m rootDSEModel) view(w, h int) string {
+	ph := max(h-3, 5)
+	iw := max(w-4, 20)
+	rows := max(ph-3, 5)
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("Root DSE — server capabilities") + "\n\n")
-	rows := max(h-6, 5)
 	for i := m.scroll; i < len(m.lines) && i < m.scroll+rows; i++ {
 		l := m.lines[i]
-		txt := truncate(l.text, w-1)
+		txt := truncate(l.text, iw)
 		switch {
 		case l.head:
 			txt = attrNameStyle.Render(txt)
@@ -155,6 +156,8 @@ func (m rootDSEModel) view(w, h int) string {
 		}
 		b.WriteString(txt + "\n")
 	}
-	b.WriteString("\n" + dimStyle.Render("j/k scroll  enter open naming context in browser  y copy  q back"))
-	return b.String()
+	head := headerBar("ldapview  ▸  Root DSE", "", w)
+	body := panel("ROOT DSE", "server capabilities", strings.TrimRight(b.String(), "\n"), w, ph, true)
+	hints := hintBar(w-1, hint{"j/k", "scroll"}, hint{"enter", "open naming context"}, hint{"y", "copy"}, hint{"q", "back"})
+	return head + "\n" + body + "\n" + hints
 }

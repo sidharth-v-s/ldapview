@@ -132,15 +132,24 @@ func (m formModel) update(msg tea.Msg) (formModel, tea.Cmd) {
 }
 
 func (m formModel) view() string {
+	w := m.width
+	if w <= 0 {
+		w = 80
+	}
+	h := m.height
+	if h <= 0 {
+		h = 24
+	}
+	iw := max(w-4, 20)
+	ph := max(h-3, 5)
 	var b strings.Builder
-	b.WriteString(titleStyle.Render(m.title) + "\n\n")
 	lw := 0
 	for _, f := range m.fields {
 		if len(f.label) > lw {
 			lw = len(f.label)
 		}
 	}
-	vw := m.width - lw - 8
+	vw := max(iw-lw-4, 8)
 	for i, f := range m.fields {
 		cur := "  "
 		if i == m.idx {
@@ -162,7 +171,7 @@ func (m formModel) view() string {
 		b.WriteString(cur + lbl + "  " + val + "\n")
 	}
 	if m.idx < len(m.fields) && m.fields[m.idx].hint != "" {
-		b.WriteString("\n" + dimStyle.Render("  "+m.fields[m.idx].hint) + "\n")
+		b.WriteString("\n" + dimStyle.Render(truncate(m.fields[m.idx].hint, iw)) + "\n")
 	}
 	if m.previewForm != nil {
 		if p := m.previewForm(&m); p != "" {
@@ -174,12 +183,13 @@ func (m formModel) view() string {
 		}
 	}
 	if m.notice != "" {
-		b.WriteString("\n" + warnStyle.Render("  "+m.notice) + "\n")
+		b.WriteString("\n" + warnStyle.Render(truncate(m.notice, iw)) + "\n")
 	}
 	foot := "tab/shift+tab move  ←/→ choices  ctrl+s save  esc cancel"
 	if m.footer != "" {
 		foot = m.footer
 	}
-	b.WriteString("\n" + dimStyle.Render(foot))
-	return b.String()
+	head := headerBar("ldapview  ▸  "+m.title, "", w)
+	body := panel(strings.ToUpper(m.title), "", strings.TrimRight(b.String(), "\n"), w, ph, true)
+	return head + "\n" + body + "\n" + dimStyle.Render(truncate(foot, w-1))
 }

@@ -191,11 +191,11 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "?", "q", "esc":
 				a.screen = a.prev
 			case "j", "down":
-				a.help.scroll++
+				a.help.scroll = min(a.help.scroll+1, a.help.maxScroll(a.width, a.height))
 			case "k", "up":
 				a.help.scroll = max(a.help.scroll-1, 0)
 			case "pgdown":
-				a.help.scroll += 10
+				a.help.scroll = min(a.help.scroll+10, a.help.maxScroll(a.width, a.height))
 			case "pgup":
 				a.help.scroll = max(a.help.scroll-10, 0)
 			}
@@ -211,6 +211,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return a.routeKey(msg)
+
+	case tea.MouseMsg:
+		return a.handleMouse(m)
 
 	case statusMsg:
 		a.status, a.statusErr = m.text, m.isErr
@@ -655,7 +658,7 @@ func (a App) screenView() string {
 	case screenConnections:
 		return a.connections.view()
 	case screenPassword:
-		return a.pw.view()
+		return a.pw.view(w, h)
 	case screenBrowser:
 		return a.browser.view()
 	case screenSearch:
@@ -683,12 +686,16 @@ func (a App) screenView() string {
 }
 
 func (a App) View() string {
-	h := a.height
+	w, h := a.width, a.height
+	if w <= 0 {
+		w = 80
+	}
 	if h <= 0 {
 		h = 30
 	}
 	if a.ov != nil && !a.ov.inline() {
-		return fitLines(a.ov.view(a.width, h-1), h-1) + "\n" + a.statusBar()
+		card := a.ov.view(w, h-1)
+		return centerOverlay(card, w, h-1) + "\n" + a.statusBar()
 	}
 	body := a.screenView()
 	if a.ov != nil {
@@ -704,7 +711,7 @@ func (a App) statusBar() string {
 	if w <= 0 {
 		w = 80
 	}
-	badge, left := "", " ldapview"
+	badge, left := "", "ldapview"
 	if c := a.sh.client; c != nil {
 		if a.sh.readOnly {
 			badge = roBadgeStyle.Render("RO")
@@ -715,39 +722,86 @@ func (a App) statusBar() string {
 		if t := c.TLS(); t != nil {
 			sec = t.Version
 			if !t.Verified {
-				sec += " (unverified)"
+				sec += " unverified"
 			}
 		}
 		bind := string(a.sh.conf.BindMethod)
 		if bind == "" {
 			bind = "anonymous"
 		}
-		left = fmt.Sprintf(" %s · %s · %s", a.sh.conf.Name, sec, bind)
+		left = fmt.Sprintf("%s · %s · %s", a.sh.conf.Name, sec, bind)
 		if a.sh.isAD {
 			left += " · AD"
 		}
 	}
+
 	msg := a.status
-	if msg == "" {
-		msg = "? help  : commands"
+	switch {
+	case a.busy():
+		msg = a.spinner() + msg
+	case msg == "":
+		msg = "? help   : palette"
+	case a.statusErr:
+		msg = "✗ " + msg
+	default:
+		msg = "✓ " + msg
 	}
-	msg = a.spinner() + msg
+	if msg == "" {
+		msg = "? help   : palette"
+	}
+
+	avail := w - lipgloss.Width(badge)
+	rest := " " + left + "  │  " + msg
+	rest = truncate(rest, avail)
+	if pad := avail - lipgloss.Width(rest); pad > 0 {
+		rest += strings.Repeat(" ", pad)
+	}
 	style := statusBarStyle
 	if a.statusErr {
 		style = statusBarErrStyle
 	}
-	rest := left + "  │  " + msg
-	avail := w - lipgloss.Width(badge)
-	rest = truncate(rest, avail)
-	if pad := avail - len([]rune(rest)); pad > 0 {
-		rest += strings.Repeat(" ", pad)
-	}
 	return badge + style.Render(rest)
+}
+
+// handleMouse adds wheel scrolling everywhere and click-to-select in the
+// browser, which makes the UI feel much closer to a GUI client.
+func (a App) handleMouse(m tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if m.Action != tea.MouseActionPress {
+		return a, nil
+	}
+	switch m.Button {
+	case tea.MouseButtonWheelUp, tea.MouseButtonWheelDown:
+		k := tea.KeyMsg{Type: tea.KeyUp}
+		if m.Button == tea.MouseButtonWheelDown {
+			k = tea.KeyMsg{Type: tea.KeyDown}
+		}
+		if a.ov != nil {
+			ov, cmd := a.ov.update(k)
+			a.ov = ov
+			return a, cmd
+		}
+		if a.screen == screenHelp {
+			if m.Button == tea.MouseButtonWheelDown {
+				a.help.scroll = min(a.help.scroll+3, a.help.maxScroll(a.width, a.height))
+			} else {
+				a.help.scroll = max(a.help.scroll-3, 0)
+			}
+			return a, nil
+		}
+		return a.routeKey(k)
+	case tea.MouseButtonLeft:
+		if a.ov == nil && a.screen == screenBrowser {
+			var cmd tea.Cmd
+			a.browser, cmd = a.browser.mouseClick(m.X, m.Y, a.width, a.height)
+			return a, cmd
+		}
+	}
+	return a, nil
 }
 
 func overlayTakesText(o overlay) bool {
 	switch o.(type) {
-	case *promptOverlay, *pickerOverlay:
+	case *promptOverlay, *pickerOverlay, *paletteOverlay:
 		return true
 	}
 	return false

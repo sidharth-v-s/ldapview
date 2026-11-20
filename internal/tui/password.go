@@ -38,22 +38,27 @@ func (m passwordPromptModel) update(msg tea.Msg) (passwordPromptModel, tea.Cmd) 
 	return m, nil
 }
 
-func (m passwordPromptModel) view() string {
-	var b strings.Builder
-	title := "Connect: " + m.conn.Name
+func (m passwordPromptModel) view(w, h int) string {
+	avail := max(h-1, 6)
+	inner := cardContent(w)
+	title := "Connect — " + m.conn.Name
 	if m.test {
-		title = "Test connection: " + m.conn.Name
+		title = "Test connection — " + m.conn.Name
 	}
-	b.WriteString(titleStyle.Render(title) + "\n\n")
-	b.WriteString("  Server:   " + m.conn.URL() + "\n")
-	tlsLine := "  TLS:      " + string(m.conn.TLSMode)
+	var b strings.Builder
+	field := func(label, val string) {
+		b.WriteString(dimStyle.Render(padDisplay(label, 10)) + " " +
+			truncate(val, max(inner-11, 8)) + "\n")
+	}
+	field("Server", m.conn.URL())
 	if m.conn.TLSMode == "" || m.conn.TLSMode == store.TLSNone {
-		tlsLine = "  TLS:      " + warnStyle.Render("none (plaintext)")
+		b.WriteString(dimStyle.Render(padDisplay("TLS", 10)) + " " + warnStyle.Render("none (plaintext)") + "\n")
+	} else {
+		field("TLS", string(m.conn.TLSMode))
+		if m.conn.SkipVerify {
+			b.WriteString(dimStyle.Render(padDisplay("", 10)) + " " + warnStyle.Render("certificate verification DISABLED") + "\n")
+		}
 	}
-	if m.conn.SkipVerify && m.conn.TLSMode != store.TLSNone && m.conn.TLSMode != "" {
-		tlsLine += "  " + warnStyle.Render("(certificate verification DISABLED)")
-	}
-	b.WriteString(tlsLine + "\n")
 	bind := string(m.conn.BindMethod)
 	if bind == "" {
 		bind = "anonymous"
@@ -61,24 +66,26 @@ func (m passwordPromptModel) view() string {
 	if m.conn.BindMethod == store.BindSASL {
 		bind += " (" + m.conn.SASLMech + ")"
 	}
-	b.WriteString("  Bind:     " + bind + "\n")
+	field("Bind", bind)
 	if m.conn.BindDN != "" {
-		b.WriteString("  User:     " + m.conn.BindDN + "\n")
+		field("User", m.conn.BindDN)
 	}
 	if m.conn.ReadOnly {
-		b.WriteString("  Mode:     read-only\n")
+		field("Mode", "read-only")
 	}
 	if (m.conn.TLSMode == "" || m.conn.TLSMode == store.TLSNone) && m.conn.BindMethod == store.BindSimple {
-		b.WriteString("\n  " + warnStyle.Render("WARNING: simple bind over plaintext LDAP sends the password unencrypted.") + "\n")
+		b.WriteString("\n" + warnStyle.Render(truncate("simple bind over plaintext sends the password unencrypted", inner)) + "\n")
 	}
 	b.WriteString("\n")
-	if m.needsPassword() {
-		b.WriteString("  Password: " + m.in.View(true, true, 40) + "\n")
-	} else if m.conn.BindMethod == store.BindSASL {
-		b.WriteString("  SASL EXTERNAL uses the TLS client certificate — press enter.\n")
-	} else {
-		b.WriteString("  Anonymous bind — press enter to connect.\n")
+	switch {
+	case m.needsPassword():
+		b.WriteString(promptTitleStyle.Render("›") + " " + m.in.View(true, true, max(inner-2, 8)) + "\n")
+	case m.conn.BindMethod == store.BindSASL:
+		b.WriteString(dimStyle.Render(truncate("SASL EXTERNAL uses the TLS client certificate — press enter", inner)) + "\n")
+	default:
+		b.WriteString(dimStyle.Render("Anonymous bind — press enter to connect.") + "\n")
 	}
-	b.WriteString("\n" + dimStyle.Render("enter connect  esc cancel   (password is kept in memory only)"))
-	return b.String()
+	b.WriteString("\n" + hintBar(inner, hint{"enter", "connect"}, hint{"esc", "cancel"}))
+	b.WriteString("\n" + dimStyle.Render("password is kept in memory only"))
+	return centerOverlay(overlayCard(title, b.String(), w, false), w, avail)
 }
