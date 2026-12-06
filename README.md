@@ -1,5 +1,7 @@
 # ldapview
 
+![ldapview.png](img/ldapview.png)
+
 A keyboard-driven terminal LDAP browser and directory investigation client for SSH/TUI workflows,
 in the spirit of Apache Directory Studio. It assists **manual** inspection: it is not an attack
 framework, scanner, spraying or credential tool.
